@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "SnapSaver entry module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "SnapSaver main ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "SnapSaver"
+    },
+    {
+      "name": "reason_internet",
+      "value": "用于访问网络解析分享链接"
+    },
+    {
+      "name": "reason_read_pasteboard",
+      "value": "用于读取剪贴板中的分享链接"
+    }
+  ]
+}
