@@ -1,20 +1,6 @@
 {
   "app": {
-    "signingConfigs": [
-      {
-        "name": "default",
-        "type": "HarmonyOS",
-        "material": {
-          "certpath": "C:\\Users\\xy_zh\\.ohos\\config\\default_SnapSaver_sqJHO2rPWZQMtZgpN2EDrZ06V6shHI7JWztWIJ4EsK4=.cer",
-          "keyAlias": "debugKey",
-          "keyPassword": "0000001A5EFB696FCBCFE31F58BC3F5D3103F983DA4E365A6BC2686584AFC568C866C23CB0F95D24135C",
-          "profile": "C:\\Users\\xy_zh\\.ohos\\config\\default_SnapSaver_sqJHO2rPWZQMtZgpN2EDrZ06V6shHI7JWztWIJ4EsK4=.p7b",
-          "signAlg": "SHA256withECDSA",
-          "storeFile": "C:\\Users\\xy_zh\\.ohos\\config\\default_SnapSaver_sqJHO2rPWZQMtZgpN2EDrZ06V6shHI7JWztWIJ4EsK4=.p12",
-          "storePassword": "0000001A72464956A7C03EE93A309E94FA41F97702D33E4D4F76F08A680B3DA98F0DC3439967F078DF35"
-        }
-      }
-    ],
+    "signingConfigs": [],
     "products": [
       {
         "name": "default",
