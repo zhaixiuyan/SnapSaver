@@ -1,10 +1,10 @@
 import { http } from '@kit.NetworkKit';
-import { ParsedMedia, MediaType, VideoRendition } from '../model/ParsedMedia';
+import { ParsedMedia, MediaType, VideoRendition, AuthorPost, AuthorPostsPage } from '../model/ParsedMedia';
 import { ParseError, ParseErrorCode } from './ParseError';
 import LinkParser from './LinkParser';
 import { extractUrls } from '../common/ShareTextUtil';
 import { VisitorCredential } from '../common/CredentialStore';
-import { buildSignedDetailUrl, genFalseMsToken } from './DouyinSigner';
+import { buildSignedDetailUrl, buildSignedPostUrl, genFalseMsToken, SignedRequest } from './DouyinSigner';
 import { WebViewFetcher } from '../common/WebViewFetcher';
 
 interface HttpResult {
@@ -21,6 +21,8 @@ export const UA_PC: string =
 const UA_IOS: string =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const MAX_REDIRECT: number = 5;
+/** 作者作品列表每页条数（抖音对过大值会静默截断） */
+const POST_PAGE_SIZE: number = 20;
 
 function asRecord(value: Object): Record<string, Object> | undefined {
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
@@ -194,6 +196,164 @@ export default class DouyinParser implements LinkParser {
     throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, '短链跳转次数过多');
   }
 
+  /** 取当前可用的 uifid：优先 cookie jar 里的最新值，回退已保存凭据 */
+  private resolveUifid(): string {
+    const cred = DouyinParser.credential;
+    let uifid: string = DouyinParser.fetcher.fetchUifid();
+    if (uifid.length === 0 && cred) {
+      uifid = cred.uifid;
+    }
+    return uifid;
+  }
+
+  /** 构造带 Cookie 的请求头（cookie jar 内容 + 两层签名的头） */
+  private buildHeaders(signed: SignedRequest, uifid: string, msToken: string): Record<string, string> {
+    const cred = DouyinParser.credential;
+    const cookieParts: string[] = [];
+    if (cred && cred.ttwid) {
+      cookieParts.push(`ttwid=${cred.ttwid}`);
+    }
+    cookieParts.push(`UIFID_TEMP=${uifid}`);
+    if (cred && cred.acNonce) {
+      cookieParts.push(`__ac_nonce=${cred.acNonce}`);
+    }
+    if (cred && cred.acSignature) {
+      cookieParts.push(`__ac_signature=${cred.acSignature}`);
+    }
+    if (cred && cred.sVWebId) {
+      cookieParts.push(`s_v_web_id=${cred.sVWebId}`);
+    }
+    cookieParts.push(`msToken=${msToken}`);
+
+    const headers: Record<string, string> = { 'Cookie': cookieParts.join('; ') };
+    for (const key of Object.keys(signed.headers)) {
+      headers[key] = signed.headers[key];
+    }
+    return headers;
+  }
+
+  /** 拉取作者作品列表的一页（maxCursor 传 '0' 取第一页） */
+  async fetchAuthorPosts(secUserId: string, maxCursor: string): Promise<AuthorPostsPage> {
+    const cred = DouyinParser.credential;
+    if (!cred || !cred.isValid()) {
+      throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, '访客凭据缺失，请先获取凭据');
+    }
+    const uifid = this.resolveUifid();
+    if (uifid.length === 0) {
+      throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, '访客凭据已失效，请重新获取');
+    }
+
+    const msToken = genFalseMsToken();
+    const signed = buildSignedPostUrl(secUserId, maxCursor, POST_PAGE_SIZE, msToken, uifid, UA_PC, 1920, 1080, 'Win32');
+    const result = await this.httpGet(signed.url, this.buildHeaders(signed, uifid, msToken));
+    console.info(`[SnapSaver] post list HTTP ${result.status} body=${result.body.length} cursor=${maxCursor}`);
+
+    if (result.status === 403) {
+      if (result.body.indexOf('Uifid') >= 0 || result.body.indexOf('Validate Error') >= 0) {
+        throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, '访客凭据已失效，请重新获取');
+      }
+      throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, '被反爬拦截（HTTP 403）');
+    }
+    if (result.status !== 200 || result.body.length === 0) {
+      throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, `接口异常（HTTP ${result.status}）`);
+    }
+
+    const json = DouyinParser.safeJson(result.body);
+    if (!json) {
+      throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, '返回内容不是有效 JSON');
+    }
+    const code = json['status_code'];
+    if (typeof code === 'number' && code !== 0) {
+      throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, `接口返回状态码 ${code}`);
+    }
+
+    const page = new AuthorPostsPage();
+    const list = json['aweme_list'] as Object[];
+    if (list && list.length > 0) {
+      for (const raw of list) {
+        const rec = asRecord(raw);
+        if (!rec) {
+          continue;
+        }
+        const post = DouyinParser.mapPost(rec);
+        if (post) {
+          page.items.push(post);
+        }
+      }
+    }
+    const more = json['has_more'];
+    page.hasMore = typeof more === 'number' ? (more as number) === 1 : false;
+    const cursor = json['max_cursor'];
+    page.maxCursor = typeof cursor === 'number' ? (cursor as number).toString() : '0';
+    return page;
+  }
+
+  /** 列表项映射：只取列表已带的数据，不再逐条请求 detail */
+  private static mapPost(item: Record<string, Object>): AuthorPost | undefined {
+    const id = item['aweme_id'] as string;
+    if (!id) {
+      return undefined;
+    }
+    const post = new AuthorPost();
+    post.itemId = id;
+    const desc = item['desc'] as string;
+    post.title = desc ? desc : '';
+
+    const createTime = item['create_time'];
+    post.createTime = typeof createTime === 'number' ? createTime as number : 0;
+
+    const images = item['images'] as Object[];
+    if (images && images.length > 0) {
+      post.type = MediaType.IMAGE_SET;
+      for (const img of images) {
+        const rec = asRecord(img);
+        if (rec) {
+          let url = firstHttpUrl(rec['url_list']);
+          if (url.length === 0) {
+            url = firstHttpUrl(rec['download_url_list']);
+          }
+          if (url.length > 0) {
+            post.imageUrls.push(url);
+          }
+        }
+      }
+      if (post.imageUrls.length === 0) {
+        return undefined;
+      }
+      post.coverUrl = post.imageUrls[0];
+      return post;
+    }
+
+    post.type = MediaType.VIDEO;
+    const video = asRecord(item['video']);
+    if (!video) {
+      return undefined;
+    }
+    const playAddr = asRecord(video['play_addr']);
+    if (playAddr) {
+      post.videoUrl = firstHttpUrl(playAddr['url_list']).replace('playwm', 'play');
+      const cover = asRecord(video['cover']);
+      if (cover) {
+        post.coverUrl = firstHttpUrl(cover['url_list']);
+      }
+    }
+    if (post.videoUrl.length === 0) {
+      // 列表偶尔只给 uri：拼官方播放端点
+      const bitRate = item['bit_rate'] as Object[];
+      if (bitRate && bitRate.length > 0) {
+        const first = asRecord(bitRate[0]);
+        const inner = first ? asRecord(first['play_addr']) : undefined;
+        const uri = inner ? inner['uri'] as string : '';
+        if (uri && uri.length > 0) {
+          post.videoUrl = `https://www.douyin.com/aweme/v1/play/?video_id=${uri}`;
+        }
+      }
+    }
+    const duration = video['duration'];
+    post.durationMs = typeof duration === 'number' ? duration as number : 0;
+    return post.videoUrl.length > 0 ? post : undefined;
+  }
+
   private async parseByDetailApi(itemId: string, sourceUrl: string): Promise<ParsedMedia> {
     const cred = DouyinParser.credential;
     if (!cred || !cred.isValid()) {
@@ -202,10 +362,7 @@ export default class DouyinParser implements LinkParser {
 
     // uifid 必须是页面 SDK 铸造的真实值（本地随机生成会被网关以
     // "Validate Error" 拒绝），优先读 cookie jar 里的最新值
-    let uifid: string = DouyinParser.fetcher.fetchUifid();
-    if (uifid.length === 0) {
-      uifid = cred.uifid;
-    }
+    const uifid: string = this.resolveUifid();
     if (uifid.length === 0) {
       throw new ParseError(ParseErrorCode.PARSE_RULE_FAILED, '访客凭据已失效，请重新获取');
     }
@@ -220,30 +377,7 @@ export default class DouyinParser implements LinkParser {
       1080,
       'Win32'
     );
-
-    const cookieParts: string[] = [];
-    if (cred.ttwid) {
-      cookieParts.push(`ttwid=${cred.ttwid}`);
-    }
-    cookieParts.push(`UIFID_TEMP=${uifid}`);
-    if (cred.acNonce) {
-      cookieParts.push(`__ac_nonce=${cred.acNonce}`);
-    }
-    if (cred.acSignature) {
-      cookieParts.push(`__ac_signature=${cred.acSignature}`);
-    }
-    if (cred.sVWebId) {
-      cookieParts.push(`s_v_web_id=${cred.sVWebId}`);
-    }
-    cookieParts.push(`msToken=${msToken}`);
-    const cookieStr = cookieParts.join('; ');
-
-    const headers: Record<string, string> = {
-      'Cookie': cookieStr
-    };
-    for (const key of Object.keys(signed.headers)) {
-      headers[key] = signed.headers[key];
-    }
+    const headers = this.buildHeaders(signed, uifid, msToken);
 
     // 走原生 http：WebView 页面里的 fetch 会被抖音自己的 Service Worker /
     // bdms 钩子改写（实测返回 status 0），而签名所需的 Cookie/UA 头在
@@ -291,6 +425,8 @@ export default class DouyinParser implements LinkParser {
     if (author) {
       const nickname = author['nickname'] as string;
       media.author = nickname ? nickname : '';
+      const secUid = author['sec_uid'] as string;
+      media.authorSecUid = secUid ? secUid : '';
       const avatar = asRecord(author['avatar_thumb']);
       if (avatar) {
         media.authorAvatar = firstHttpUrl(avatar['url_list']);

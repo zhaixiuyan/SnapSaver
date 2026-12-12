@@ -99,3 +99,8 @@ model/ParsedMedia     解析结果模型（含 VideoRendition[]）
 - 创作者角标去除（端侧视频处理管线，用户已提出）。
 - 西瓜视频 / 哔哩哔哩解析器接入（Home 宫格已留位）。
 - 暗色模式、横屏/平板断点。
+- **作者作品列表（2026-12-12 已实现，尚未上机验证）**：`pages/AuthorPosts.ets` 粘贴任意一条链接 →
+  `aweme/post` 接口分页拉该作者全部作品 → 网格 + 关键词搜索 + 单条/批量下载（先缓存，再用 SaveButton 一次写入相册）。
+  待验证点：①`aweme/post` 签名参数（`buildSignedPostUrl`，参数集参照参考项目）是否被网关接受；
+  ②分页 `max_cursor`/`has_more` 字段名；③列表项 `play_addr` 是否直接可用（部分账号可能只给 uri）；
+  ④批量 SaveButton 授权窗口（约 10 秒）内写入多条是否稳定。

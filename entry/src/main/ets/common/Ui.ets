@@ -18,9 +18,16 @@ export class PlatformInfo {
   icon: ResourceStr = '';
   available: boolean = false;
   subtitle: string = '';
+  /** 该平台是否支持"作者作品列表"模式 */
+  authorMode: boolean = false;
 }
 
 export const PLATFORMS: PlatformInfo[] = createPlatforms();
+
+/** 是否支持"作者作品列表"模式（目前仅抖音） */
+export function supportsAuthorMode(id: string): boolean {
+  return id === 'douyin';
+}
 
 function createPlatforms(): PlatformInfo[] {
   const douyin = new PlatformInfo();
@@ -29,6 +36,7 @@ function createPlatforms(): PlatformInfo[] {
   douyin.icon = $r('app.media.ic_douyin');
   douyin.available = true;
   douyin.subtitle = '支持解析与保存';
+  douyin.authorMode = true;
 
   const xigua = new PlatformInfo();
   xigua.id = 'xigua';
@@ -77,4 +85,6 @@ export function platformIcon(id: string): ResourceStr {
 /** 首页 → 解析页的路由参数 */
 export class PageParams {
   platform: string = 'douyin';
+  /** 为 true 时解析页直接进入"作者作品列表"模式（粘贴链接后拉取该链接作者的全部作品） */
+  authorMode: boolean = false;
 }

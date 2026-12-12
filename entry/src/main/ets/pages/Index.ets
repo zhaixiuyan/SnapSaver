@@ -15,7 +15,7 @@ import { CredentialHarvester } from '../components/CredentialHarvester';
 import {
   C_PRIMARY, C_PRIMARY_TINT, C_BG, C_CARD, C_FIELD, C_BORDER,
   C_TEXT, C_TEXT_2, C_TEXT_3, C_ERROR, C_ERROR_BG,
-  platformName, platformAvailable, platformIcon, PageParams
+  platformName, platformAvailable, platformIcon, PageParams, supportsAuthorMode
 } from '../common/Ui';
 
 /** 保存流程状态机：'' → downloading → ready → saving → saved / error */
@@ -587,6 +587,21 @@ struct Index {
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
+
+            if (supportsAuthorMode(this.platformId)) {
+              Text('作者全部作品')
+                .fontSize(12)
+                .fontColor(C_PRIMARY)
+                .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                .borderRadius(12)
+                .backgroundColor(C_PRIMARY_TINT)
+                .onClick(() => {
+                  const params = new PageParams();
+                  params.platform = this.platformId;
+                  params.authorMode = true;
+                  router.pushUrl({ url: 'pages/AuthorPosts', params: params });
+                })
+            }
           }
           .width('100%')
           .alignItems(VerticalAlign.Center)

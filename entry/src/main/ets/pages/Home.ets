@@ -3,7 +3,6 @@ import { Context } from '@kit.AbilityKit';
 import { PLATFORMS, PlatformInfo, PageParams,
   C_PRIMARY, C_PRIMARY_TINT, C_BG, C_CARD, C_BORDER,
   C_TEXT, C_TEXT_2, C_TEXT_3 } from '../common/Ui';
-
 @Entry
 @Component
 struct Home {
@@ -142,6 +141,40 @@ struct Home {
           .alignItems(VerticalAlign.Top)
         }
         .width('100%')
+
+        // 作者全部作品：粘贴任意一条链接，拉取该作者的完整作品列表
+        Row({ space: 12 }) {
+          Column({ space: 3 }) {
+            Text('作者全部作品')
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(C_TEXT)
+            Text('粘贴一条链接，列出该作者全部作品，可搜索批量下载')
+              .fontSize(12)
+              .fontColor(C_TEXT_3)
+              .maxLines(2)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Text('去查看')
+            .fontSize(12)
+            .fontColor(Color.White)
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .borderRadius(14)
+            .backgroundColor(C_PRIMARY)
+        }
+        .width('100%')
+        .padding(14)
+        .backgroundColor(C_CARD)
+        .borderRadius(16)
+        .border({ width: 1, color: C_BORDER })
+        .onClick(() => {
+          const params = new PageParams();
+          params.platform = 'douyin';
+          params.authorMode = true;
+          router.pushUrl({ url: 'pages/AuthorPosts', params: params });
+        })
 
         Column({ space: 6 }) {
           Text('粘贴分享文案即可解析，保存到系统相册')

@@ -512,17 +512,9 @@ export function buildBrowserInfo(width: number, height: number, platform: string
   return browserInfoFromScreen(width, height, platform);
 }
 
-/** 構造 detail 接口完整帶簽名 URL 與請求頭 */
-export function buildSignedDetailUrl(
-  itemId: string,
-  msToken: string,
-  uifid: string,
-  userAgent: string,
-  screenWidth: number,
-  screenHeight: number,
-  platformName: string
-): SignedRequest {
-  const params: [string, string][] = [
+/** 每個 web 接口共用的基礎參數（順序即簽名順序，勿隨意調整） */
+function baseParams(screenWidth: number, screenHeight: number): [string, string][] {
+  return [
     ['device_platform', 'webapp'],
     ['aid', '6383'],
     ['channel', 'channel_pc_web'],
@@ -547,11 +539,21 @@ export function buildSignedDetailUrl(
     ['downlink', '10'],
     ['effective_type', '4g'],
     ['round_trip_time', '0'],
-    ['update_version_code', '170400'],
-    ['aweme_id', itemId],
-    ['msToken', msToken]
+    ['update_version_code', '170400']
   ];
+}
 
+/** 對任意 web 接口參數做兩層簽名，拼出最終 URL 與請求頭
+ * apiPath 形如 'aweme/detail'，最終 URL 為 /aweme/v1/web/<apiPath>/ */
+function signWebQuery(
+  params: [string, string][],
+  apiPath: string,
+  uifid: string,
+  userAgent: string,
+  screenWidth: number,
+  screenHeight: number,
+  platformName: string
+): SignedRequest {
   // 第一層：a_bogus（對 quote_plus 後的完整 query 簽名）
   const queryParts: string[] = params.map((p: [string, string]) => `${p[0]}=${quotePlus(p[1])}`);
   const query: string = queryParts.join('&');
@@ -581,13 +583,58 @@ export function buildSignedDetailUrl(
   const finalQuery: string = `${wsQuery}&x-secsdk-web-signature=${signature}`;
 
   return {
-    url: `https://www.douyin.com/aweme/v1/web/aweme/detail/?${finalQuery}`,
+    url: `https://www.douyin.com/aweme/v1/web/${apiPath}/?${finalQuery}`,
     headers: {
       'uifid': uifid,
       'x-secsdk-web-signature': signature,
       'x-secsdk-web-expire': stamp
     }
   };
+}
+
+/** 構造 detail 接口完整帶簽名 URL 與請求頭 */
+export function buildSignedDetailUrl(
+  itemId: string,
+  msToken: string,
+  uifid: string,
+  userAgent: string,
+  screenWidth: number,
+  screenHeight: number,
+  platformName: string
+): SignedRequest {
+  const params: [string, string][] = baseParams(screenWidth, screenHeight);
+  params.push(['aweme_id', itemId]);
+  params.push(['msToken', msToken]);
+  return signWebQuery(params, 'aweme/detail', uifid, userAgent, screenWidth, screenHeight, platformName);
+}
+
+/** 構造「作者作品列表」接口（/aweme/v1/web/aweme/post/）的簽名 URL
+ * maxCursor 為上一頁返回的 max_cursor（首頁傳 '0'） */
+export function buildSignedPostUrl(
+  secUserId: string,
+  maxCursor: string,
+  count: number,
+  msToken: string,
+  uifid: string,
+  userAgent: string,
+  screenWidth: number,
+  screenHeight: number,
+  platformName: string
+): SignedRequest {
+  const params: [string, string][] = baseParams(screenWidth, screenHeight);
+  params.push(['sec_user_id', secUserId]);
+  params.push(['max_cursor', maxCursor]);
+  params.push(['count', count.toString()]);
+  params.push(['publish_video_strategy_type', '2']);
+  params.push(['from_user_page', '1']);
+  params.push(['locate_query', 'false']);
+  params.push(['need_time_list', '1']);
+  params.push(['show_live_replay_strategy', '1']);
+  params.push(['time_list_query', '0']);
+  params.push(['pc_libra_divert', 'Windows']);
+  params.push(['whale_cut_token', '']);
+  params.push(['msToken', msToken]);
+  return signWebQuery(params, 'aweme/post', uifid, userAgent, screenWidth, screenHeight, platformName);
 }
 
 /** 生成 fake msToken（126 位隨機 + "=="） */
